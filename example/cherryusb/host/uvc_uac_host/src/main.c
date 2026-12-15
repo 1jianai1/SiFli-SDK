@@ -11,6 +11,7 @@
 #include <string.h>
 #include "usbh_uvc_stream.h"
 #include "usbh_uac_stream.h"
+#include "uac_tone.h"
 
 /* buffer size should be adjust according to your application. for example,
  * mjpeg buffer could be smaller than yuyv, and higher resolution buffer should
@@ -90,6 +91,11 @@ int main(void)
     usbh_audio_mic_stream_create(frame_pool2, 8);
     usb_osal_thread_create("uac_mic", 3072, 5, usbh_audio_mic_frame_thread, NULL);
 
+    if (uac_tone_init() < 0)
+    {
+        rt_kprintf("UAC speaker tone initialization failed\n");
+    }
+
     usbh_initialize(0, (uintptr_t)USBC_BASE, RT_NULL);
 
     while (1)
@@ -142,6 +148,11 @@ int usbh_uac_start(int argc, char **argv)
 {
     uint32_t freq;
 
+    if (uac_tone_is_running())
+    {
+        USB_LOG_ERR("Stop the speaker stream before starting the microphone\r\n");
+        return -1;
+    }
     if (argc < 2)
     {
         USB_LOG_ERR("please input correct command: usbh_uac_start freq\r\n");
@@ -157,6 +168,11 @@ MSH_CMD_EXPORT(usbh_uac_start, usbh_uac_start);
 
 int usbh_uac_stop(int argc, char **argv)
 {
+    if (uac_tone_is_running())
+    {
+        USB_LOG_ERR("Use usbh_uac_spk_stop to stop the speaker stream\r\n");
+        return -1;
+    }
     usbh_audio_mic_stream_stop();
     return 0;
 }
@@ -167,6 +183,12 @@ int usbh_uac_volume(int argc, char **argv)
 {
     struct usbh_audio *audio_class;
 
+    if (uac_tone_is_running())
+    {
+        USB_LOG_ERR("Use usbh_uac_spk_vol to adjust speaker volume during playback\r\n");
+        return -1;
+    }
+
     if (argc < 3)
     {
         USB_LOG_ERR("please input correct command: usbh_uac_volume volume is_tx\r\n");
@@ -174,6 +196,11 @@ int usbh_uac_volume(int argc, char **argv)
     }
 
     audio_class = (struct usbh_audio *)usbh_find_class_instance("/dev/audio0");
+    if (audio_class == NULL)
+    {
+        USB_LOG_ERR("No audio class instance at /dev/audio0\r\n");
+        return -1;
+    }
 
     usbh_audio_set_mute(audio_class, false, false);
     int ret = usbh_audio_set_volume(audio_class, atoi(argv[1]), atoi(argv[2]));
