@@ -643,7 +643,9 @@ static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
     while (p[DESC_bLength]) {
         switch (p[DESC_bDescriptorType]) {
             case USB_DESCRIPTOR_TYPE_INTERFACE_ASSOCIATION:
-                cur_iface_count = p[3];
+                if (p[2] == intf) {
+                    cur_iface_count = p[3];
+                }
                 break;
             case USB_DESCRIPTOR_TYPE_INTERFACE:
                 cur_iface = p[INTF_DESC_bInterfaceNumber];
@@ -662,15 +664,32 @@ static int usbh_audio_ctrl_connect(struct usbh_hubport *hport, uint8_t intf)
                 }
                 break;
             case AUDIO_INTERFACE_DESCRIPTOR_TYPE:
-                if (cur_iface_count == 0xff) {
-                    USB_LOG_ERR("Audio descriptor must have iad descriptor\r\n");
-                    return -USB_ERR_INVAL;
-                }
-
                 if (cur_iface == audio_class->ctrl_intf) {
                     switch (p[DESC_bDescriptorSubType]) {
                         case AUDIO_CONTROL_HEADER: {
                             struct audio_cs_if_ac_header_descriptor *desc = (struct audio_cs_if_ac_header_descriptor *)p;
+                            if (cur_iface_count == 0) {
+                                /* Without an IAD, stream slots are relative to the control interface. */
+                                if (desc->bLength < AUDIO_SIZEOF_AC_HEADER_DESC(0) || desc->bcdADC != 0x0100 ||
+                                    hport->config.intf[intf].altsetting[0].intf_desc.bInterfaceProtocol != 0 ||
+                                    desc->bInCollection == 0 || desc->bInCollection > CONFIG_USBHOST_AUDIO_MAX_STREAMS ||
+                                    desc->bLength < AUDIO_SIZEOF_AC_HEADER_DESC(desc->bInCollection)) {
+                                    goto invalid_format;
+                                }
+                                for (uint8_t i = 0; i < desc->bInCollection; i++) {
+                                    uint8_t member = desc->baInterfaceNr[i];
+                                    if (member <= intf || member > intf + desc->bInCollection ||
+                                        member >= hport->config.config_desc.bNumInterfaces || member >= CONFIG_USBHOST_MAX_INTERFACES ||
+                                        memchr(desc->baInterfaceNr, member, i)) {
+                                        goto invalid_format;
+                                    }
+                                    const struct usb_interface_descriptor *as = &hport->config.intf[member].altsetting[0].intf_desc;
+                                    if (as->bInterfaceClass != USB_DEVICE_CLASS_AUDIO || as->bInterfaceSubClass != AUDIO_SUBCLASS_AUDIOSTREAMING) {
+                                        goto invalid_format;
+                                    }
+                                }
+                                cur_iface_count = desc->bInCollection + 1;
+                            }
                             audio_class->bcdADC = desc->bcdADC;
                             audio_class->bInCollection = desc->bInCollection;
                             USB_ASSERT(audio_class->bInCollection <= CONFIG_USBHOST_AUDIO_MAX_STREAMS);
