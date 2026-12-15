@@ -626,6 +626,7 @@ int musb_iso_urb_init(struct usbh_bus *bus, uint8_t chidx, struct usbh_urb *urb)
         HWREGB(USB_TXHUBPORT_BASE(chidx)) = 0;
 #endif
 
+        HWREGH(USB_TXMAP_BASE(chidx)) = USB_GET_MAXPACKETSIZE(urb->ep->wMaxPacketSize);
         if (iso_packet->transfer_buffer_length > USB_GET_MAXPACKETSIZE(urb->ep->wMaxPacketSize)) {
             iso_packet->transfer_buffer_length = USB_GET_MAXPACKETSIZE(urb->ep->wMaxPacketSize);
         }
